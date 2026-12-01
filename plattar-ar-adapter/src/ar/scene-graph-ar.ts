@@ -171,8 +171,13 @@ export class SceneGraphAR extends LauncherAR {
                 arviewer.isVertical = true;
             }
 
-            arviewer.prepare();
             this._ar = arviewer;
+
+
+            // WebXR downloads its model before AR is reported ready, so the tap opens AR straight away (no-op for app viewers)
+
+            await arviewer.prepare();
+
 
             return this;
         }
@@ -202,6 +207,13 @@ export class SceneGraphAR extends LauncherAR {
         // this was initialised via the init() function
         this._ar.start();
     }
+
+    protected override isInitialised(): boolean {
+
+        return this._ar !== null;
+
+    }
+
 
     public canQuicklook(): boolean {
         return this._ar && this._ar.nodeType === "Quick Look" ? true : false;

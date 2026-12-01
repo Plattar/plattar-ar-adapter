@@ -19,10 +19,11 @@ export abstract class ARViewer {
 
     /**
      * Called once the viewer is configured (model url, banner, placement), ahead of start(). Viewers that need
-     * to download anything before AR can open (e.g. WebXR) start that here. Does nothing by default.
+     * to download anything before AR can open (e.g. WebXR) do it here; the AR launcher only reports ready once
+     * this resolves. Never rejects. Resolves straight away for app based viewers.
      */
-    public prepare(): void {
-        // nothing to prepare for app based viewers
+    public prepare(): Promise<void> {
+        return Promise.resolve();
     }
 
     public get composedActionURL(): string {

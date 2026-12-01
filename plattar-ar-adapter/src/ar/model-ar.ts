@@ -125,10 +125,10 @@ export class ModelAR extends LauncherAR {
                     arviewer.modelUrl = Server.location().cdn + model.attributes.path + model.attributes.original_filename;
                     arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                     arviewer.banner = this.options.banner;
-                    arviewer.prepare();
                     this._ar = arviewer;
 
-                    return accept(this);
+                    // WebXR downloads its model before AR is reported ready, so the tap opens AR straight away (no-op for app viewers)
+                    return arviewer.prepare().then(() => accept(this));
                 }
 
                 // otherwise, we didn't have AR available - it should never really reach this stage as this should be caught
@@ -161,6 +161,13 @@ export class ModelAR extends LauncherAR {
         // this was initialised via the init() function
         this._ar.start();
     }
+
+    protected override isInitialised(): boolean {
+
+        return this._ar !== null;
+
+    }
+
 
     public canQuicklook(): boolean {
         return this._ar && this._ar.nodeType === "Quick Look" ? true : false;

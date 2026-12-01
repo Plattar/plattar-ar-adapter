@@ -24,12 +24,27 @@ export abstract class LauncherAR {
 
     /**
      * Initialise and launch with a single function call. this is mostly for convenience.
-     * Use .init() and .start() separately for fine-grained control
+     * Use .init() and .start() separately for fine-grained control.
+     *
+     * An already initialised launcher starts straight away: re-running init() after a tap (network requests and
+     * model composition) could take long enough that Android no longer counts the tap, and Scene Viewer / WebXR
+     * only open straight after a tap.
      */
     public async launch(): Promise<void> {
+        if (this.isInitialised()) {
+            return this.start();
+        }
+
         const value: LauncherAR = await this.init();
 
         return value.start();
+    }
+
+    /**
+     * True once init() has set up the AR viewer, so start() can run straight away
+     */
+    protected isInitialised(): boolean {
+        return false;
     }
 
     /**

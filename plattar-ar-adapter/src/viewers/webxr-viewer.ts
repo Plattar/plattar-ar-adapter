@@ -13,8 +13,21 @@ const STYLE_ID: string = "plattar-webxr-viewer-style";
 // how many prepared models stay loaded in the page (each one holds a parsed model in memory)
 const MAX_PREPARED: number = 2;
 
-// how long a tap waits for a model that is still downloading before asking for a second tap
+// how long a tap waits for a model that is still downloading before giving up
 const LOAD_WAIT_MS: number = 20000;
+
+// how long prepare() (and so the AR launcher's init) waits for the model before reporting ready anyway
+const PREPARE_WAIT_MS: number = 30000;
+
+/**
+ * True while Chrome still counts the last tap (transient user activation), so AR can start without another tap.
+ * Browsers without the UserActivation API are assumed active.
+ */
+function hasTapActivation(): boolean {
+    const activation: any = (<any>navigator).userActivation;
+
+    return activation && typeof activation.isActive === "boolean" ? activation.isActive : true;
+}
 
 
 interface PreparedModel {
@@ -61,12 +74,20 @@ export default class WebXRViewer extends ARViewer {
      * Starts the WebXR support check, model-viewer download and model download so a later tap can open AR
      * straight away (Chrome only lets a page start AR shortly after a tap).
      */
-    public override prepare(): void {
-        WebXRViewer.checkSupport().then((supported: boolean) => {
-            if (supported && this.modelUrl) {
-                this._prepareModel(this.modelUrl);
+    public override prepare(): Promise<void> {
+        return WebXRViewer.checkSupport().then((supported: boolean) => {
+            if (!supported || !this.modelUrl) {
+                return;
             }
-        });
+
+            const prepared: PreparedModel = this._prepareModel(this.modelUrl);
+
+            // wait for the model so the AR button only enables once AR can open from the tap, capped so a very
+            // slow model can't hold the page (start() then waits for it)
+            const cap: Promise<boolean> = new Promise<boolean>((accept) => setTimeout(() => accept(false), PREPARE_WAIT_MS));
+
+            return Promise.race([prepared.loaded, cap]).then(() => undefined);
+        }).catch(() => undefined);
     }
 
     public start(): void {
@@ -164,7 +185,8 @@ export default class WebXRViewer extends ARViewer {
         element.setAttribute("ar-placement", this.isVertical ? "wall" : "floor");
         // Scene Viewer was launched with resizable=false, keep the model at its real size
         element.setAttribute("ar-scale", "fixed");
-        element.setAttribute("xr-environment", "");
+        // fixed studio lighting: camera light estimation (xr-environment) starts dark and brightens over a few seconds
+        element.setAttribute("environment-image", "neutral");
         element.setAttribute("shadow-intensity", "1");
         element.setAttribute("loading", "eager");
         element.setAttribute("reveal", "auto");
@@ -349,13 +371,20 @@ export default class WebXRViewer extends ARViewer {
                 return;
             }
 
-            // still inside the tap, open AR straight away
-            this._activate(prepared);
+            // A WebXR attempt without a live tap fails and blocks WebXR for the page, so only start AR while
+            // Chrome still counts the tap (e.g. a host page that prepared AR after the tap took too long)
+            if (hasTapActivation()) {
+                this._activate(prepared);
+            }
+            else {
+                WebXRViewer._setOverlay(root, "tap");
+            }
+
             return;
         }
 
-        // The model is still downloading. Chrome only starts AR inside a tap, and a WebXR attempt after the tap
-        // has expired fails and blocks WebXR for the page, so once it's ready the visitor taps once more.
+        // The model is still downloading (normally the launcher waits for it, see prepare()). Open AR as soon as
+        // it's ready while the tap still counts, otherwise ask for one more tap.
         WebXRViewer._setOverlay(root, "loading");
 
         const timeout: Promise<boolean> = new Promise<boolean>((accept) => setTimeout(() => accept(false), LOAD_WAIT_MS));
@@ -366,7 +395,16 @@ export default class WebXRViewer extends ARViewer {
             }
 
             if (ok || prepared.isLoaded) {
-                WebXRViewer._setOverlay(root, prepared.element.canActivateAR ? "tap" : "failed");
+                if (!prepared.element.canActivateAR) {
+                    WebXRViewer._setOverlay(root, "failed");
+                }
+                else if (hasTapActivation()) {
+                    this._activate(prepared);
+                }
+                else {
+                    WebXRViewer._setOverlay(root, "tap");
+                }
+
                 return;
             }
 

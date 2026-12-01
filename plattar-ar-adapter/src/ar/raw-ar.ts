@@ -145,10 +145,10 @@ export class RawAR extends LauncherAR {
                         arviewer.modelUrl = modelLocation;
                         arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                         arviewer.banner = this.options.banner;
-                        arviewer.prepare();
                         this._ar = arviewer;
 
-                        return accept(this);
+                        // WebXR downloads its model before AR is reported ready, so the tap opens AR straight away (no-op for app viewers)
+                        return arviewer.prepare().then(() => accept(this));
                     }
 
                     return reject(new Error("RawAR.init() - cannot proceed as model is not a .glb or .gltf file"));
@@ -184,6 +184,13 @@ export class RawAR extends LauncherAR {
         // this was initialised via the init() function
         this._ar.start();
     }
+
+    protected override isInitialised(): boolean {
+
+        return this._ar !== null;
+
+    }
+
 
     public canQuicklook(): boolean {
         return this._ar && this._ar.nodeType === "Quick Look" ? true : false;

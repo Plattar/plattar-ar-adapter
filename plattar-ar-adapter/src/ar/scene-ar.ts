@@ -256,10 +256,12 @@ export class SceneAR extends LauncherAR {
                             arviewer.isVertical = true;
                         }
 
-                        arviewer.prepare();
                         this._ar = arviewer;
 
-                        return accept(this);
+
+                        // WebXR downloads its model before AR is reported ready, so the tap opens AR straight away (no-op for app viewers)
+
+                        return arviewer.prepare().then(() => accept(this));
                     }).catch(reject);
                 }
 
@@ -290,6 +292,13 @@ export class SceneAR extends LauncherAR {
         // this was initialised via the init() function
         this._ar.start();
     }
+
+    protected override isInitialised(): boolean {
+
+        return this._ar !== null;
+
+    }
+
 
     public canQuicklook(): boolean {
         return this._ar && this._ar.nodeType === "Quick Look" ? true : false;
