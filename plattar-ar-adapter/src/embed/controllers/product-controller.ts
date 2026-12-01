@@ -80,16 +80,7 @@ export class ProductController extends PlattarController {
                 const variationSKU: string | null = this.getAttribute("variation-sku");
                 const showAR: string | null = this.getAttribute("show-ar");
 
-                let dst: string = `https://renderer.plattar.com/product.html?product_id=${productID}`;
-
-                switch (Server.location().type) {
-                    case 'review':
-                        dst = `https://renderer-review.plattar.com/product.html?product_id=${productID}`
-                        break;
-                    case 'staging':
-                        dst = `https://renderer.plattar.space/product.html?product_id=${productID}`
-                        break;
-                }
+                let dst: string = `${Util.rendererOrigin()}/product.html?product_id=${productID}`;
 
                 if (variationID) {
                     dst += "&variationId=" + variationID;
@@ -163,16 +154,7 @@ export class ProductController extends PlattarController {
             // product-only QR codes (legacy product embeds, furniture scenes and the
             // VTO launcher) must go to the renderer launcher - the configurator can
             // only boot from a scene-id and shows an error for a product_id
-            let dst: string = `https://renderer.plattar.com/launcher.html?qr_options=${qrOptions}`;
-
-            switch (Server.location().type) {
-                case 'review':
-                    dst = `https://renderer-review.plattar.com/launcher.html?qr_options=${qrOptions}`
-                    break;
-                case 'staging':
-                    dst = `https://renderer.plattar.space/launcher.html?qr_options=${qrOptions}`
-                    break;
-            }
+            let dst: string = `${Util.rendererOrigin()}/launcher.html?qr_options=${qrOptions}`;
 
             const sceneID: string | null = this.getAttribute("scene-id");
             const configState: string | null = this.getAttribute("config-state");

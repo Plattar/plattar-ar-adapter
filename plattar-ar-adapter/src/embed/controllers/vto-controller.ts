@@ -122,16 +122,7 @@ export class VTOController extends PlattarController {
 
         viewer.setAttribute("shorten", (opt.shorten && (opt.shorten === true || opt.shorten === "true")) ? "true" : "false");
 
-        let dst: string = `https://renderer.plattar.com/facear.html?scene_id=${sceneID}`;
-
-        switch (Server.location().type) {
-            case 'review':
-                dst = `https://renderer-review.plattar.com/facear.html?scene_id=${sceneID}`
-                break;
-            case 'staging':
-                dst = `https://renderer.plattar.space/facear.html?scene_id=${sceneID}`
-                break;
-        }
+        let dst: string = `${Util.rendererOrigin()}/facear.html?scene_id=${sceneID}`;
 
         // optional attributes
         let configState: DecodedConfiguratorState | null = null;

@@ -1,5 +1,6 @@
 import { Server } from "@plattar/plattar-api";
 import { LauncherAR } from "../../ar/launcher-ar";
+import { Util } from "../../util/util";
 import { DecodedConfiguratorState } from "../../util/configurator-state";
 import { ControllerState, PlattarController, QRCodeOptions } from "./plattar-controller";
 
@@ -93,16 +94,7 @@ export class GalleryController extends PlattarController {
 
         viewer.setAttribute("shorten", (opt.shorten && (opt.shorten === true || opt.shorten === "true")) ? "true" : "false");
 
-        let dst: string = `https://renderer.plattar.com/gallery.html?scene_id=${sceneID}`;
-
-        switch (Server.location().type) {
-            case 'review':
-                dst = `https://renderer-review.plattar.com/gallery.html?scene_id=${sceneID}`
-                break;
-            case 'staging':
-                dst = `https://renderer.plattar.space/gallery.html?scene_id=${sceneID}`
-                break;
-        }
+        let dst: string = `${Util.rendererOrigin()}/gallery.html?scene_id=${sceneID}`;
 
         viewer.setAttribute("url", opt.url || dst);
 
