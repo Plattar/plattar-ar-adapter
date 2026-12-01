@@ -1,5 +1,6 @@
 import { ARViewer } from "./ar-viewer";
 import SceneViewer from "./scene-viewer";
+import { installWebXRStabiliser, PLACING_ATTRIBUTE, requestWebXRAnchors, WebXRStabiliser } from "./webxr-stabiliser";
 
 /**
  * Google's <model-viewer> web component renders the model and runs the WebXR (immersive-ar) session.
@@ -29,6 +30,18 @@ function hasTapActivation(): boolean {
     return activation && typeof activation.isActive === "boolean" ? activation.isActive : true;
 }
 
+/**
+ * ?plattar_ar_debug=1 shows frame rate, render size and placement / anchor state while in AR (for device testing)
+ */
+function isDebug(): boolean {
+    try {
+        return new URLSearchParams(window.location.search).get("plattar_ar_debug") === "1";
+    }
+    catch (_err) {
+        return false;
+    }
+}
+
 
 interface PreparedModel {
     readonly element: any;
@@ -54,6 +67,7 @@ export default class WebXRViewer extends ARViewer {
     private static _supportCheck: Promise<boolean> | null = null;
     private static _library: Promise<boolean> | null = null;
     private static readonly _prepared: Map<string, PreparedModel> = new Map();
+    private static _stabiliser: WebXRStabiliser | null = null;
 
     private _sessionStarted: boolean = false;
 
@@ -208,6 +222,18 @@ export default class WebXRViewer extends ARViewer {
         exit.innerHTML = CLOSE_ICON;
         element.appendChild(exit);
 
+        // shown while ARCore looks for the floor / wall, the model appears once it's found (see webxr-stabiliser)
+        const hint: HTMLElement = document.createElement("div");
+        hint.className = "plattar-webxr-hint";
+        hint.textContent = this.isVertical ? "Point your phone at a wall and move it slowly" : "Point your phone at the floor and move it slowly";
+        element.appendChild(hint);
+
+        if (isDebug()) {
+            const debug: HTMLElement = document.createElement("div");
+            debug.className = "plattar-webxr-debug";
+            element.appendChild(debug);
+        }
+
         // optional banner (title, subtitle and "Visit", like Scene Viewer's link banner)
         const banner = this.banner;
 
@@ -252,6 +278,10 @@ export default class WebXRViewer extends ARViewer {
                 if (!ok) {
                     return false;
                 }
+
+                // steadier placement and tracking (no-op if model-viewer's internals aren't as expected)
+                requestWebXRAnchors();
+                WebXRViewer._stabiliser = installWebXRStabiliser(element);
 
                 return new Promise<boolean>((accept) => {
                     element.addEventListener("load", () => accept(true), { once: true });
@@ -303,6 +333,8 @@ export default class WebXRViewer extends ARViewer {
 
                 try { prepared.element.play(); } catch (_err) { /* model has no animation */ }
 
+                startDebug();
+
                 return;
             }
 
@@ -326,7 +358,35 @@ export default class WebXRViewer extends ARViewer {
             }
         };
 
+        let debugTimer: number = 0;
+
+        const startDebug = () => {
+            const readout: HTMLElement | null = prepared.element.querySelector(".plattar-webxr-debug");
+
+            if (!readout || debugTimer) {
+                return;
+            }
+
+            const update = () => {
+                const state = WebXRViewer._stabiliser ? WebXRViewer._stabiliser.state : null;
+
+                readout.textContent = state ?
+                    state.fps + " fps · " + (state.framebuffer || "?") + " @" + state.framebufferScale.toFixed(2) +
+                    " · " + (state.placed ? "placed" : "finding floor") +
+                    " · " + (state.anchored ? "anchored" : (state.anchorsSupported ? "not anchored" : "no anchors")) :
+                    "stabiliser off";
+            };
+
+            update();
+            debugTimer = window.setInterval(update, 500);
+        };
+
         const cleanup = () => {
+            if (debugTimer) {
+                window.clearInterval(debugTimer);
+                debugTimer = 0;
+            }
+
             prepared.element.removeEventListener("ar-status", onStatus);
             prepared.element.removeAttribute("autoplay");
 
@@ -531,6 +591,9 @@ const STYLE: string = `
 #${ROOT_ID} .plattar-webxr-spinner { width: 40px; height: 40px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; animation: plattar-webxr-spin 0.9s linear infinite; }
 @keyframes plattar-webxr-spin { to { transform: rotate(360deg); } }
 #${ROOT_ID} .plattar-webxr-cancel, .plattar-webxr-exit { position: absolute; top: 16px; left: 16px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: #fff; color: #202124; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
+.plattar-webxr-hint { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); display: none; width: max-content; max-width: calc(100% - 48px); padding: 10px 18px; border-radius: 20px; background: rgba(32, 33, 36, 0.8); color: #fff; font: 500 15px/1.35 Roboto, "Segoe UI", system-ui, sans-serif; text-align: center; pointer-events: none; }
+.plattar-webxr-model[${PLACING_ATTRIBUTE}] .plattar-webxr-hint { display: block; }
+.plattar-webxr-debug { position: absolute; top: 20px; right: 12px; max-width: calc(100% - 88px); padding: 4px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.6); color: #fff; font: 12px/1.3 monospace; pointer-events: none; }
 .plattar-webxr-banner { position: absolute; left: 12px; right: 12px; bottom: 16px; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-radius: 12px; background: #fff; color: #202124; font: 400 14px/1.35 Roboto, "Segoe UI", system-ui, sans-serif; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 .plattar-webxr-banner-text { flex: 1; min-width: 0; }
 .plattar-webxr-banner-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
