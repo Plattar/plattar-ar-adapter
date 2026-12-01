@@ -3,7 +3,7 @@ import { Product, Project, Scene, SceneModel, SceneProduct, Server } from "@plat
 import { Util } from "../util/util";
 import { ARViewer } from "../viewers/ar-viewer";
 import QuicklookViewer from "../viewers/quicklook-viewer";
-import SceneViewer from "../viewers/scene-viewer";
+import { AndroidAR } from "../viewers/android-viewer";
 import { LauncherAR } from "./launcher-ar";
 import version from "../version";
 
@@ -247,7 +247,7 @@ export class SceneAR extends LauncherAR {
                 // check android
                 if (Util.canSceneViewer()) {
                     return this._ComposeScene(scene, "glb").then((modelUrl: string) => {
-                        const arviewer = new SceneViewer();
+                        const arviewer = AndroidAR.createViewer();
                         arviewer.modelUrl = modelUrl;
                         arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                         arviewer.banner = this.options.banner;
@@ -256,6 +256,7 @@ export class SceneAR extends LauncherAR {
                             arviewer.isVertical = true;
                         }
 
+                        arviewer.prepare();
                         this._ar = arviewer;
 
                         return accept(this);

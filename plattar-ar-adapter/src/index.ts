@@ -10,6 +10,7 @@ export { SceneAR } from "./ar/scene-ar";
 export { ModelAR } from "./ar/model-ar";
 export { RawAR } from "./ar/raw-ar";
 export { Util } from "./util/util";
+export { AndroidAR, AndroidARMode } from "./viewers/android-viewer";
 export { ConfiguratorState } from "./util/configurator-state";
 export {
     ConfiguratorConnection,

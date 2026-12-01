@@ -4,7 +4,7 @@ import { Util } from "../util/util";
 import { ARViewer } from "../viewers/ar-viewer";
 import QuicklookViewer from "../viewers/quicklook-viewer";
 import RealityViewer from "../viewers/reality-viewer";
-import SceneViewer from "../viewers/scene-viewer";
+import { AndroidAR } from "../viewers/android-viewer";
 import { LauncherAR } from "./launcher-ar";
 import version from "../version";
 
@@ -141,10 +141,11 @@ export class RawAR extends LauncherAR {
                 // check android
                 if (Util.canSceneViewer()) {
                     if (lowerLoc.endsWith("glb") || lowerLoc.endsWith("gltf")) {
-                        const arviewer = new SceneViewer();
+                        const arviewer = AndroidAR.createViewer();
                         arviewer.modelUrl = modelLocation;
                         arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                         arviewer.banner = this.options.banner;
+                        arviewer.prepare();
                         this._ar = arviewer;
 
                         return accept(this);

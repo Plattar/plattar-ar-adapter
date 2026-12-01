@@ -3,7 +3,7 @@ import { Project, Scene, Server } from "@plattar/plattar-api";
 import { Util } from "../util/util";
 import { ARViewer } from "../viewers/ar-viewer";
 import QuicklookViewer from "../viewers/quicklook-viewer";
-import SceneViewer from "../viewers/scene-viewer";
+import { AndroidAR } from "../viewers/android-viewer";
 import { LauncherAR } from "./launcher-ar";
 import { DecodedConfiguratorState, SceneProductData } from "../util/configurator-state";
 import version from "../version";
@@ -167,7 +167,7 @@ export class ConfiguratorAR extends LauncherAR {
         if (Util.canSceneViewer()) {
             const modelUrl: string = await this._Compose("glb");
 
-            const arviewer = new SceneViewer();
+            const arviewer = AndroidAR.createViewer();
             arviewer.modelUrl = modelUrl;
             arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
             arviewer.banner = this.options.banner;
@@ -176,6 +176,7 @@ export class ConfiguratorAR extends LauncherAR {
                 arviewer.isVertical = true;
             }
 
+            arviewer.prepare();
             this._ar = arviewer;
 
             return this;

@@ -17,6 +17,14 @@ export abstract class ARViewer {
     public abstract get nodeType(): string;
     public abstract get device(): string;
 
+    /**
+     * Called once the viewer is configured (model url, banner, placement), ahead of start(). Viewers that need
+     * to download anything before AR can open (e.g. WebXR) start that here. Does nothing by default.
+     */
+    public prepare(): void {
+        // nothing to prepare for app based viewers
+    }
+
     public get composedActionURL(): string {
         const link: URL = new URL(location.href);
         link.searchParams.set("plattar_ar_action", "true");
