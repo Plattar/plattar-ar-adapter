@@ -5,10 +5,13 @@
  * "autoplay", so inside them WebXR reported "unsupported" and AR fell back to Scene Viewer.
  *
  * plattar-web builds the iframe's `allow` list from the element's `permissions` getter when it creates the iframe,
- * so this adds "xr-spatial-tracking" to that getter. Granting the permission changes nothing on its own: the
+ * so this adds the WebXR permissions below to that getter. Granting them changes nothing on its own: the
  * renderer decides which AR viewer to use.
  */
-const XR_PERMISSION: string = "xr-spatial-tracking";
+// WebXR itself, the camera (Chrome refuses the AR session in a frame without it: "NotSupportedError: The
+// specified session configuration is not supported") and fullscreen (Chrome shows the AR overlay - close button,
+// hints - through fullscreen). plattar-web's own WebXR element allows the same.
+const XR_PERMISSIONS: ReadonlyArray<string> = ["xr-spatial-tracking", "camera", "fullscreen"];
 
 // plattar-web elements <plattar-embed> creates that can open AR
 const ELEMENTS: ReadonlyArray<string> = [
@@ -44,9 +47,11 @@ export function allowWebXRInEmbeds(): void {
                     const base: any = getBase ? getBase.call(this) : [];
                     const list: string[] = Array.isArray(base) ? base.slice() : [];
 
-                    if (!list.some((permission: string) => permission.split(" ")[0] === XR_PERMISSION)) {
-                        list.push(XR_PERMISSION);
-                    }
+                    XR_PERMISSIONS.forEach((needed: string) => {
+                        if (!list.some((permission: string) => permission.split(" ")[0] === needed)) {
+                            list.push(needed);
+                        }
+                    });
 
                     return list;
                 }
