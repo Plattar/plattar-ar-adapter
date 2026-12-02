@@ -1,6 +1,6 @@
 import { ARViewer } from "./ar-viewer";
 import SceneViewer from "./scene-viewer";
-import { installWebXRStabiliser, PLACING_ATTRIBUTE, requestWebXRAnchors, WebXRStabiliser } from "./webxr-stabiliser";
+import { clearWebXRError, installWebXRStabiliser, lastWebXRError, PLACING_ATTRIBUTE, requestWebXRAnchors, WebXRStabiliser } from "./webxr-stabiliser";
 
 /**
  * Google's <model-viewer> web component renders the model and runs the WebXR (immersive-ar) session.
@@ -39,6 +39,17 @@ function isDebug(): boolean {
     }
 }
 
+/**
+ * True when this page runs inside an iframe (e.g. a configurator embedded on another site)
+ */
+function isFramed(): boolean {
+    try {
+        return window.self !== window.top;
+    }
+    catch (_err) {
+        return true;
+    }
+}
 
 interface PreparedModel {
     readonly element: any;
@@ -57,6 +68,13 @@ interface PreparedModel {
  */
 export default class WebXRViewer extends ARViewer {
     public isVertical: boolean = false;
+
+    /**
+     * The page to open in a new tab when AR can't start inside an iframe (WebXR not allowed or refused there):
+     * AR then opens full page, where it works. A host page (e.g. the renderer's configurator) sets this to a page
+     * showing the same configuration; otherwise this frame's own page is used.
+     */
+    public static newTabUrl: string | null = null;
 
     private static _supported: boolean | null = null;
     // set once a WebXR session failed on this page (model-viewer won't try WebXR again), later taps use Scene Viewer
@@ -106,9 +124,9 @@ export default class WebXRViewer extends ARViewer {
             throw new Error("WebXRViewer.start() - model url not set, use WebXRViewer.modelUrl");
         }
 
-        // known unsupported (or WebXR already failed on this page), use Scene Viewer as before
+        // known unsupported (or WebXR already failed on this page)
         if (WebXRViewer._supported === false || WebXRViewer._blocked) {
-            this._startSceneViewer();
+            this._unavailable();
             return;
         }
 
@@ -119,7 +137,7 @@ export default class WebXRViewer extends ARViewer {
                     this._startWebXR();
                 }
                 else {
-                    this._startSceneViewer();
+                    this._unavailable();
                 }
             });
 
@@ -350,7 +368,7 @@ export default class WebXRViewer extends ARViewer {
                     cleanup();
                 }
                 else {
-                    WebXRViewer._setOverlay(root, "failed");
+                    WebXRViewer._showFailed(root);
                 }
             }
         };
@@ -397,13 +415,9 @@ export default class WebXRViewer extends ARViewer {
         // overlay buttons, each one runs inside its own tap:
         // close goes back to the page, "Tap to view in AR" starts the session once the model has downloaded,
         // "Open in Google AR" uses Scene Viewer when WebXR couldn't start
-        const cancel: HTMLElement | null = root.querySelector(".plattar-webxr-cancel");
-        const tap: HTMLElement | null = root.querySelector(".plattar-webxr-tap");
-        const fallback: HTMLElement | null = root.querySelector(".plattar-webxr-fallback");
+        this._wireOverlay(root, cleanup);
 
-        if (cancel) {
-            cancel.onclick = () => cleanup();
-        }
+        const tap: HTMLElement | null = root.querySelector(".plattar-webxr-tap");
 
         if (tap) {
             tap.onclick = () => {
@@ -412,19 +426,20 @@ export default class WebXRViewer extends ARViewer {
             };
         }
 
-        if (fallback) {
-            fallback.onclick = () => {
-                cleanup();
-                this._startSceneViewer();
-            };
-        }
-
         if (prepared.isLoaded) {
             if (!prepared.element.canActivateAR) {
-                // model-viewer can't run WebXR here after all, use Scene Viewer as before (still inside the tap)
-                cleanup();
+                // model-viewer can't run WebXR here after all
                 WebXRViewer._blocked = true;
-                this._startSceneViewer();
+
+                if (WebXRViewer._newTabTarget()) {
+                    WebXRViewer._showFailed(root, "WebXR AR isn't available in this frame");
+                }
+                else {
+                    // use Scene Viewer as before (still inside the tap)
+                    cleanup();
+                    this._startSceneViewer();
+                }
+
                 return;
             }
 
@@ -453,7 +468,7 @@ export default class WebXRViewer extends ARViewer {
 
             if (ok || prepared.isLoaded) {
                 if (!prepared.element.canActivateAR) {
-                    WebXRViewer._setOverlay(root, "failed");
+                    WebXRViewer._showFailed(root, "WebXR AR isn't available in this frame");
                 }
                 else if (hasTapActivation()) {
                     this._activate(prepared);
@@ -466,7 +481,7 @@ export default class WebXRViewer extends ARViewer {
             }
 
             // model-viewer or the model failed to load
-            WebXRViewer._setOverlay(root, "failed");
+            WebXRViewer._showFailed(root, "The 3D model couldn't load");
         });
     }
 
@@ -476,6 +491,8 @@ export default class WebXRViewer extends ARViewer {
      * (ar-status "failed"), both handled in _startWebXR.
      */
     private _activate(prepared: PreparedModel): void {
+        clearWebXRError();
+
         try {
             const result: any = prepared.element.activateAR();
 
@@ -486,6 +503,86 @@ export default class WebXRViewer extends ARViewer {
         catch (_err) {
             // reported through ar-status "failed"
         }
+    }
+
+    /**
+     * WebXR can't run here (not supported, not allowed in this iframe, or it already failed on this page). Inside an
+     * iframe, offer to open AR full page in a new tab (Scene Viewer as a second option); otherwise use Scene Viewer.
+     */
+    private _unavailable(): void {
+        if (!WebXRViewer._newTabTarget()) {
+            this._startSceneViewer();
+            return;
+        }
+
+        const root: HTMLElement = WebXRViewer._root();
+
+        WebXRViewer._show(root, null);
+        this._wireOverlay(root, () => WebXRViewer._hide(root));
+        WebXRViewer._showFailed(root, WebXRViewer._supported === false ? "WebXR AR isn't available in this frame" : null);
+    }
+
+    /**
+     * Close, "Open AR in a new tab" and "Open in Google AR" buttons, each one runs inside its own tap
+     */
+    private _wireOverlay(root: HTMLElement, cleanup: () => void): void {
+        const cancel: HTMLElement | null = root.querySelector(".plattar-webxr-cancel");
+        const newTab: HTMLElement | null = root.querySelector(".plattar-webxr-newtab");
+        const fallback: HTMLElement | null = root.querySelector(".plattar-webxr-fallback");
+
+        if (cancel) {
+            cancel.onclick = () => cleanup();
+        }
+
+        if (newTab) {
+            newTab.onclick = () => {
+                const url: string | null = WebXRViewer._newTabTarget();
+
+                cleanup();
+
+                if (url) {
+                    window.open(url, "_blank");
+                }
+            };
+        }
+
+        if (fallback) {
+            fallback.onclick = () => {
+                cleanup();
+                this._startSceneViewer();
+            };
+        }
+    }
+
+    /**
+     * Where "Open AR in a new tab" goes, null outside an iframe (a new tab wouldn't change anything there)
+     */
+    private static _newTabTarget(): string | null {
+        if (!isFramed()) {
+            return null;
+        }
+
+        return WebXRViewer.newTabUrl || window.location.href;
+    }
+
+    /**
+     * The "AR couldn't start" screen, with the reason Chrome gave (helps device testing) and a new tab option in iframes
+     */
+    private static _showFailed(root: HTMLElement, fallbackReason: string | null = null): void {
+        const reason: HTMLElement | null = root.querySelector(".plattar-webxr-reason");
+        const newTab: HTMLElement | null = root.querySelector(".plattar-webxr-newtab");
+        const hasNewTab: boolean = Boolean(WebXRViewer._newTabTarget());
+
+        if (reason) {
+            reason.textContent = lastWebXRError() || fallbackReason || "";
+        }
+
+        if (newTab) {
+            newTab.style.display = hasNewTab ? "block" : "none";
+        }
+
+        root.classList.toggle("plattar-webxr-has-newtab", hasNewTab);
+        WebXRViewer._setOverlay(root, "failed");
     }
 
     private _startSceneViewer(): void {
@@ -519,6 +616,8 @@ export default class WebXRViewer extends ARViewer {
             '<div class="plattar-webxr-loading"><div class="plattar-webxr-spinner"></div><div>Preparing AR…</div></div>' +
             '<button class="plattar-webxr-tap">Tap to view in AR</button>' +
             '<div class="plattar-webxr-failed"><div>AR couldn’t start in this browser.</div>' +
+            '<div class="plattar-webxr-reason"></div>' +
+            '<button class="plattar-webxr-newtab">Open AR in a new tab</button>' +
             '<button class="plattar-webxr-fallback">Open in Google AR</button></div>' +
             '</div>';
 
@@ -527,7 +626,7 @@ export default class WebXRViewer extends ARViewer {
         return root;
     }
 
-    private static _show(root: HTMLElement, element: any): void {
+    private static _show(root: HTMLElement, element: any | null): void {
         root.classList.add("plattar-webxr-active");
         root.setAttribute("aria-hidden", "false");
 
@@ -580,7 +679,10 @@ const STYLE: string = `
 #${ROOT_ID} .plattar-webxr-overlay[data-state="loading"], #${ROOT_ID} .plattar-webxr-overlay[data-state="tap"], #${ROOT_ID} .plattar-webxr-overlay[data-state="failed"] { display: flex; }
 #${ROOT_ID} .plattar-webxr-failed { display: none; flex-direction: column; align-items: center; gap: 16px; padding: 0 24px; text-align: center; }
 #${ROOT_ID} .plattar-webxr-overlay[data-state="failed"] .plattar-webxr-failed { display: flex; }
-#${ROOT_ID} .plattar-webxr-fallback { padding: 14px 28px; border: 0; border-radius: 24px; background: #fff; color: #202124; font: inherit; font-weight: 600; }
+#${ROOT_ID} .plattar-webxr-fallback, #${ROOT_ID} .plattar-webxr-newtab { padding: 14px 28px; border: 0; border-radius: 24px; background: #fff; color: #202124; font: inherit; font-weight: 600; }
+#${ROOT_ID}.plattar-webxr-has-newtab .plattar-webxr-fallback { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, 0.6); }
+#${ROOT_ID} .plattar-webxr-reason { max-width: 320px; color: rgba(255, 255, 255, 0.7); font-size: 12px; line-height: 1.35; word-break: break-word; }
+#${ROOT_ID} .plattar-webxr-reason:empty { display: none; }
 #${ROOT_ID} .plattar-webxr-loading { display: none; flex-direction: column; align-items: center; gap: 14px; }
 #${ROOT_ID} .plattar-webxr-overlay[data-state="loading"] .plattar-webxr-loading { display: flex; }
 #${ROOT_ID} .plattar-webxr-tap { display: none; padding: 14px 28px; border: 0; border-radius: 24px; background: #fff; color: #202124; font: inherit; font-weight: 600; }

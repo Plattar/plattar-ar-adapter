@@ -67,6 +67,62 @@ export interface WebXRStabiliserState {
  * Installs the stabiliser on the renderer shared by every <model-viewer> on the page. Safe to call repeatedly.
  * Returns the stabiliser, or null if model-viewer's internals are not as expected (AR then runs unchanged).
  */
+// why the last WebXR session couldn't start (model-viewer only logs it), shown on the "AR couldn't start" screen
+let lastError: string | null = null;
+
+export function lastWebXRError(): string | null {
+    return lastError;
+}
+
+export function clearWebXRError(): void {
+    lastError = null;
+}
+
+function recordError(err: any): void {
+    try {
+        const name: string = err && err.name ? String(err.name) : "Error";
+        const message: string = err && err.message ? String(err.message) : String(err);
+
+        lastError = name + ": " + message;
+    }
+    catch (_err) {
+        lastError = "unknown error";
+    }
+}
+
+const PRESENT_MARKER: string = "__plattarPresentErrors";
+
+/**
+ * model-viewer catches a failed AR start (requestSession, reference space, hit test) and only logs it: wrap its
+ * present() to keep the reason.
+ */
+function watchPresentErrors(ar: any): void {
+    if (ar[PRESENT_MARKER] || typeof ar.present !== "function") {
+        return;
+    }
+
+    const original: Function = ar.present;
+
+    ar.present = function (this: any, ...args: any[]): any {
+        let result: any;
+
+        try {
+            result = original.apply(this, args);
+        }
+        catch (err) {
+            recordError(err);
+            throw err;
+        }
+
+        return Promise.resolve(result).catch((err: any) => {
+            recordError(err);
+            throw err;
+        });
+    };
+
+    ar[PRESENT_MARKER] = true;
+}
+
 export function installWebXRStabiliser(element: any): WebXRStabiliser | null {
     try {
         const renderer: any = findRenderer(element);
@@ -75,6 +131,8 @@ export function installWebXRStabiliser(element: any): WebXRStabiliser | null {
         if (!ar || !looksLikeARRenderer(ar)) {
             return null;
         }
+
+        watchPresentErrors(ar);
 
         if (ar[MARKER]) {
             return ar[MARKER];
@@ -115,7 +173,13 @@ export function requestWebXRAnchors(): void {
 
             options.optionalFeatures = optional;
 
-            return original.call(this, mode, options);
+            const result: any = original.call(this, mode, options);
+
+            if (result && typeof result.catch === "function") {
+                result.catch((err: any) => recordError(err));
+            }
+
+            return result;
         }
 
         return original.call(this, mode, init);

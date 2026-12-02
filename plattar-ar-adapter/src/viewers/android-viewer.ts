@@ -23,6 +23,18 @@ export class AndroidAR {
     public static mode: AndroidARMode = "scene-viewer";
 
     /**
+     * The page "Open AR in a new tab" opens when WebXR can't start inside an iframe (see WebXRViewer.newTabUrl).
+     * null uses the iframe's own page.
+     */
+    public static set newTabUrl(url: string | null) {
+        WebXRViewer.newTabUrl = url;
+    }
+
+    public static get newTabUrl(): string | null {
+        return WebXRViewer.newTabUrl;
+    }
+
+    /**
      * True when the project (application) has WebXR AR switched on in the CMS
      */
     public static isEnabledForProject(project: any): boolean {
