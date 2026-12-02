@@ -121,7 +121,7 @@ export class ModelAR extends LauncherAR {
 
                 // check android
                 if (Util.canSceneViewer()) {
-                    const arviewer = AndroidAR.createViewer();
+                    const arviewer = AndroidAR.createViewer(model.relationships.find(Project));
                     arviewer.modelUrl = Server.location().cdn + model.attributes.path + model.attributes.original_filename;
                     arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                     arviewer.banner = this.options.banner;

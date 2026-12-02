@@ -14,9 +14,6 @@ const STYLE_ID: string = "plattar-webxr-viewer-style";
 // how many prepared models stay loaded in the page (each one holds a parsed model in memory)
 const MAX_PREPARED: number = 2;
 
-// how long a tap waits for a model that is still downloading before giving up
-const LOAD_WAIT_MS: number = 20000;
-
 // how long prepare() (and so the AR launcher's init) waits for the model before reporting ready anyway
 const PREPARE_WAIT_MS: number = 30000;
 
@@ -447,9 +444,9 @@ export default class WebXRViewer extends ARViewer {
         // it's ready while the tap still counts, otherwise ask for one more tap.
         WebXRViewer._setOverlay(root, "loading");
 
-        const timeout: Promise<boolean> = new Promise<boolean>((accept) => setTimeout(() => accept(false), LOAD_WAIT_MS));
-
-        Promise.race([prepared.loaded, timeout]).then((ok: boolean) => {
+        // a large model on a slow connection can take a while: keep showing "Preparing AR" (the close button
+        // stays available) rather than reporting AR as unavailable; only a real load error shows the failed state
+        prepared.loaded.then((ok: boolean) => {
             if (!WebXRViewer._isShowing(root)) {
                 return;
             }
@@ -468,7 +465,7 @@ export default class WebXRViewer extends ARViewer {
                 return;
             }
 
-            // model-viewer or the model failed to load (or took too long)
+            // model-viewer or the model failed to load
             WebXRViewer._setOverlay(root, "failed");
         });
     }

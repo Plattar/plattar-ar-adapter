@@ -247,7 +247,7 @@ export class SceneAR extends LauncherAR {
                 // check android
                 if (Util.canSceneViewer()) {
                     return this._ComposeScene(scene, "glb").then((modelUrl: string) => {
-                        const arviewer = AndroidAR.createViewer();
+                        const arviewer = AndroidAR.createViewer(scene.relationships.find(Project));
                         arviewer.modelUrl = modelUrl;
                         arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                         arviewer.banner = this.options.banner;
