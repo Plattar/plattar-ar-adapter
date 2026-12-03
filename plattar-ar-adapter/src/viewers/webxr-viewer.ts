@@ -11,8 +11,25 @@ const MODEL_VIEWER_SRC: string = "https://cdn.jsdelivr.net/npm/@google/model-vie
 const ROOT_ID: string = "plattar-webxr-viewer";
 const STYLE_ID: string = "plattar-webxr-viewer-style";
 
-// how many prepared models stay loaded in the page (each one holds a parsed model in memory)
-const MAX_PREPARED: number = 2;
+// how many prepared models stay loaded in the page. Each one holds a decoded model (a configured product can take
+// hundreds of MB once its textures are decoded), so only the latest configuration is kept: phones kill the page
+// when it runs out of memory
+const MAX_PREPARED: number = 1;
+
+/**
+ * Window event telling the host page whether a WebXR AR session is showing, so it can pause its own 3D rendering
+ * meanwhile (detail: { presenting: boolean })
+ */
+export const PRESENTING_EVENT: string = "plattar-webxr-presenting";
+
+function announcePresenting(presenting: boolean): void {
+    try {
+        window.dispatchEvent(new CustomEvent(PRESENTING_EVENT, { detail: { presenting: presenting } }));
+    }
+    catch (_err) {
+        // no CustomEvent support, the host page just keeps rendering
+    }
+}
 
 // how long prepare() (and so the AR launcher's init) waits for the model before reporting ready anyway
 const PREPARE_WAIT_MS: number = 30000;
@@ -312,15 +329,25 @@ export default class WebXRViewer extends ARViewer {
         root.querySelector(".plattar-webxr-models")!.appendChild(element);
         WebXRViewer._prepared.set(modelUrl, prepared);
 
-        // keep only the most recent prepared models in the page
+        // keep only the most recent prepared models in the page, never the one showing right now
         while (WebXRViewer._prepared.size > MAX_PREPARED) {
-            const oldestKey: string = WebXRViewer._prepared.keys().next().value as string;
+            const showing: boolean = WebXRViewer._isShowing(root);
+            const oldestKey: string | undefined = Array.from(WebXRViewer._prepared.keys()).find((key: string) => {
+                const candidate: PreparedModel | undefined = WebXRViewer._prepared.get(key);
+
+                return key !== modelUrl && !(showing && candidate && candidate.element.classList.contains("plattar-webxr-current"));
+            });
+
+            if (!oldestKey) {
+                break;
+            }
+
             const oldest: PreparedModel | undefined = WebXRViewer._prepared.get(oldestKey);
 
             WebXRViewer._prepared.delete(oldestKey);
 
-            if (oldest && oldest.element.parentNode) {
-                oldest.element.parentNode.removeChild(oldest.element);
+            if (oldest) {
+                WebXRViewer._unload(oldest.element);
             }
         }
 
@@ -349,6 +376,9 @@ export default class WebXRViewer extends ARViewer {
                 try { prepared.element.play(); } catch (_err) { /* model has no animation */ }
 
                 startDebug();
+
+                // the host page can pause its own 3D view while AR shows
+                announcePresenting(true);
 
                 return;
             }
@@ -408,6 +438,7 @@ export default class WebXRViewer extends ARViewer {
             try { prepared.element.pause(); } catch (_err) { /* model has no animation */ }
 
             WebXRViewer._hide(root);
+            announcePresenting(false);
         };
 
         prepared.element.addEventListener("ar-status", onStatus);
@@ -633,6 +664,22 @@ export default class WebXRViewer extends ARViewer {
         root.querySelectorAll(".plattar-webxr-model").forEach((node: Element) => {
             node.classList.toggle("plattar-webxr-current", node === element);
         });
+    }
+
+    /**
+     * Frees a prepared model: clearing src makes model-viewer dispose its model (geometry and decoded textures)
+     */
+    private static _unload(element: any): void {
+        try {
+            element.removeAttribute("src");
+        }
+        catch (_err) {
+            // removed below anyway
+        }
+
+        if (element.parentNode) {
+            element.parentNode.removeChild(element);
+        }
     }
 
     private static _hide(root: HTMLElement): void {
