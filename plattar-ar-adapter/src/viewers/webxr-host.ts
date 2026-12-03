@@ -1,3 +1,4 @@
+import { debugLog } from "./webxr-debug-log";
 import WebXRViewer, { HOST_CAPABLE, HOST_PREPARE, HOST_PREPARED, HOST_PRESENTING, HOST_PROBE, HOST_START, PRESENTING_EVENT } from "./webxr-viewer";
 
 /**
@@ -95,5 +96,6 @@ export function installWebXRHost(): void {
 
         presenter = { source: source, origin: event.origin };
         viewer.start();
+        debugLog("host: AR started for the renderer frame");
     });
 }

@@ -1,6 +1,7 @@
 import { ARViewer } from "./ar-viewer";
 import SceneViewer from "./scene-viewer";
 import { clearWebXRError, installWebXRStabiliser, lastWebXRError, PLACING_ATTRIBUTE, requestWebXRAnchors, WebXRStabiliser } from "./webxr-stabiliser";
+import { debugLog, debugLogHeartbeat, debugLogStart, isDebugLogOn, showPreviousDebugLog } from "./webxr-debug-log";
 
 /**
  * Google's <model-viewer> web component renders the model and runs the WebXR (immersive-ar) session.
@@ -200,6 +201,8 @@ export default class WebXRViewer extends ARViewer {
     }
 
     private _startHere(): void {
+        debugLogStart("AR start, " + (isFramed() ? "inside a frame" : "full page") + ", model " + String(this.modelUrl).split("/").slice(-2).join("/"));
+
         // known unsupported (or WebXR already failed on this page)
         if (WebXRViewer._supported === false || WebXRViewer._blocked) {
             this._unavailable();
@@ -533,6 +536,8 @@ export default class WebXRViewer extends ARViewer {
         const onStatus = (event: any) => {
             const status: string = event && event.detail ? event.detail.status : "";
 
+            debugLog("ar-status " + status);
+
             if (status === "session-started") {
                 this._sessionStarted = true;
                 // the model (and its close button / banner) only show once the camera view is up, like Scene Viewer
@@ -604,8 +609,11 @@ export default class WebXRViewer extends ARViewer {
 
             try { prepared.element.pause(); } catch (_err) { /* model has no animation */ }
 
+            debugLog("closing: hiding AR layer");
             WebXRViewer._hide(root);
             announcePresenting(false);
+            debugLog("closed: 3D view told to resume");
+            debugLogHeartbeat();
         };
 
         prepared.element.addEventListener("ar-status", onStatus);
@@ -690,6 +698,7 @@ export default class WebXRViewer extends ARViewer {
      */
     private _activate(prepared: PreparedModel): void {
         clearWebXRError();
+        debugLog("requesting AR session");
 
         try {
             const result: any = prepared.element.activateAR();
@@ -913,3 +922,11 @@ const STYLE: string = `
 .plattar-webxr-banner-subtitle { color: #5f6368; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plattar-webxr-banner-button { flex: none; padding: 10px 18px; border: 0; border-radius: 20px; background: #1a73e8; color: #fff; font: inherit; font-weight: 600; }
 `;
+
+// ?plattar_ar_debug=1: show the previous AR session's log (it survives the page being killed) and log page lifecycle
+if (typeof window !== "undefined" && isDebugLogOn()) {
+    showPreviousDebugLog();
+
+    window.addEventListener("pagehide", () => debugLog("pagehide"));
+    document.addEventListener("visibilitychange", () => debugLog("visibility " + document.visibilityState));
+}
