@@ -4,7 +4,7 @@ import { Util } from "../util/util";
 import { ARViewer } from "../viewers/ar-viewer";
 import QuicklookViewer from "../viewers/quicklook-viewer";
 import RealityViewer from "../viewers/reality-viewer";
-import SceneViewer from "../viewers/scene-viewer";
+import { AndroidAR } from "../viewers/android-viewer";
 import { LauncherAR } from "./launcher-ar";
 import version from "../version";
 
@@ -141,13 +141,14 @@ export class RawAR extends LauncherAR {
                 // check android
                 if (Util.canSceneViewer()) {
                     if (lowerLoc.endsWith("glb") || lowerLoc.endsWith("gltf")) {
-                        const arviewer = new SceneViewer();
+                        const arviewer = AndroidAR.createViewer();
                         arviewer.modelUrl = modelLocation;
                         arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                         arviewer.banner = this.options.banner;
                         this._ar = arviewer;
 
-                        return accept(this);
+                        // WebXR downloads its model before AR is reported ready, so the tap opens AR straight away (no-op for app viewers)
+                        return arviewer.prepare().then(() => accept(this));
                     }
 
                     return reject(new Error("RawAR.init() - cannot proceed as model is not a .glb or .gltf file"));
@@ -183,6 +184,13 @@ export class RawAR extends LauncherAR {
         // this was initialised via the init() function
         this._ar.start();
     }
+
+    protected override isInitialised(): boolean {
+
+        return this._ar !== null;
+
+    }
+
 
     public canQuicklook(): boolean {
         return this._ar && this._ar.nodeType === "Quick Look" ? true : false;

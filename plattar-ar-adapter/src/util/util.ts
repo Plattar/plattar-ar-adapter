@@ -1,3 +1,5 @@
+import { Server } from "@plattar/plattar-api";
+
 /**
  * Static Utility Functions
  */
@@ -142,4 +144,84 @@ export class Util {
         Util._cache.set('getChromeVersion', result);
         return result;
     }
+
+    /**
+     * Origin (https://host) of the Plattar renderer that QR codes and links should open.
+     *
+     * On a Plattar renderer page (production, staging, review) it's that same renderer, so a QR code shown on
+     * renderer-staging opens renderer-staging. Staging and review renderers read production data, so the data
+     * server alone can't tell them apart. Elsewhere (client sites) it follows the data server as before.
+     */
+    public static rendererOrigin(): string {
+        const env: PlattarEnvironment | null = Util._plattarEnvironment(RENDERER_HOSTS);
+
+        if (env) {
+            return `https://${RENDERER_HOSTS[env]}`;
+        }
+
+        return `https://${RENDERER_HOSTS[Util._serverEnvironment()]}`;
+    }
+
+    /**
+     * Origin (https://host) of the Plattar configurator app that QR codes and links should open.
+     *
+     * On a Plattar configurator or renderer page it's the matching environment (renderer-staging opens
+     * configurator-staging, and so on). Elsewhere (client sites) it follows the data server as before.
+     */
+    public static configuratorOrigin(): string {
+        const env: PlattarEnvironment | null = Util._plattarEnvironment(CONFIGURATOR_HOSTS) || Util._plattarEnvironment(RENDERER_HOSTS);
+
+        if (env) {
+            return `https://${CONFIGURATOR_HOSTS[env]}`;
+        }
+
+        return `https://${CONFIGURATOR_HOSTS[Util._serverEnvironment()]}`;
+    }
+
+    /**
+     * The environment of the current page when it's served from one of the given Plattar hosts, otherwise null
+     */
+    private static _plattarEnvironment(hosts: Record<PlattarEnvironment, string>): PlattarEnvironment | null {
+        let hostname: string = "";
+
+        try {
+            hostname = location.hostname.toLowerCase();
+        }
+        catch (_err) {
+            return null;
+        }
+
+        for (const env of <PlattarEnvironment[]>Object.keys(hosts)) {
+            if (hosts[env] === hostname) {
+                return env;
+            }
+        }
+
+        // legacy staging aliases
+        if (hostname === "renderer.plattar.space" || hostname === "configurator.plattar.space") {
+            return "staging";
+        }
+
+        return null;
+    }
+
+    private static _serverEnvironment(): PlattarEnvironment {
+        const type: string = Server.location().type;
+
+        return type === "review" || type === "staging" ? type : "production";
+    }
 }
+
+type PlattarEnvironment = "production" | "staging" | "review";
+
+const RENDERER_HOSTS: Record<PlattarEnvironment, string> = {
+    production: "renderer.plattar.com",
+    staging: "renderer-staging.plattar.com",
+    review: "renderer-review.plattar.com"
+};
+
+const CONFIGURATOR_HOSTS: Record<PlattarEnvironment, string> = {
+    production: "configurator.plattar.com",
+    staging: "configurator-staging.plattar.com",
+    review: "configurator-review.plattar.com"
+};

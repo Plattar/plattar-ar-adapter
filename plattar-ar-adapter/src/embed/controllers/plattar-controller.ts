@@ -1,5 +1,6 @@
 import { Server } from "@plattar/plattar-api";
 import { LauncherAR } from "../../ar/launcher-ar";
+import { Util } from "../../util/util";
 import { ConfiguratorState, DecodedConfiguratorState } from "../../util/configurator-state";
 import type PlattarEmbed from "../plattar-embed";
 
@@ -316,31 +317,13 @@ export abstract class PlattarController {
         const sceneID: string | null = this.getAttribute("scene-id");
         const embedType: string | null = this.getAttribute("embed-type");
 
-        let dst: string = `https://configurator.plattar.com/index.html?qr_options=${qrOptions}&launch_ar=true`;
-
-        switch (Server.location().type) {
-            case 'review':
-                dst = `https://configurator-review.plattar.com/index.html?qr_options=${qrOptions}&launch_ar=true`
-                break;
-            case 'staging':
-                dst = `https://configurator.plattar.space/index.html?qr_options=${qrOptions}&launch_ar=true`
-                break;
-        }
+        let dst: string = `${Util.configuratorOrigin()}/index.html?qr_options=${qrOptions}&launch_ar=true`;
 
         // face-anchored virtual try-on launches through the renderer launcher
         // (iOS Quick Look face AR, or the webcam try-on elsewhere) - the
         // configurator's AR launch can't run it
         if (embedType && embedType.toLowerCase() === "vto") {
-            dst = `https://renderer.plattar.com/launcher.html?qr_options=${qrOptions}`;
-
-            switch (Server.location().type) {
-                case 'review':
-                    dst = `https://renderer-review.plattar.com/launcher.html?qr_options=${qrOptions}`
-                    break;
-                case 'staging':
-                    dst = `https://renderer.plattar.space/launcher.html?qr_options=${qrOptions}`
-                    break;
-            }
+            dst = `${Util.rendererOrigin()}/launcher.html?qr_options=${qrOptions}`;
         }
         const productID: string | null = this.getAttribute("product-id");
         const sceneProductID: string | null = this.getAttribute("scene-product-id");

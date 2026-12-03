@@ -1,0 +1,86 @@
+import SceneViewer from "./scene-viewer";
+import WebXRViewer from "./webxr-viewer";
+
+/**
+ * Which viewer opens Android AR.
+ *
+ * - "scene-viewer" (default): Google's Scene Viewer app, as before.
+ * - "webxr": AR inside Chrome through WebXR (see WebXRViewer). Browsers without WebXR AR fall back to Scene Viewer.
+ * - "project": WebXR for projects that have WebXR AR switched on in the CMS (project settings, stored as
+ *   custom_json.webxr_ar on the project), Scene Viewer for every other project.
+ */
+export type AndroidARMode = "scene-viewer" | "webxr" | "project";
+
+const URL_OVERRIDE: string = "plattar_ar_viewer";
+
+// the CMS project setting (project custom_json key) that switches a project to WebXR in "project" mode
+const PROJECT_SETTING: string = "webxr_ar";
+
+export class AndroidAR {
+    /**
+     * The default viewer for Android AR on this page. A host page (e.g. the renderer) sets this once at startup.
+     */
+    public static mode: AndroidARMode = "scene-viewer";
+
+    /**
+     * The page "Open AR in a new tab" opens when WebXR can't start inside an iframe (see WebXRViewer.newTabUrl).
+     * null uses the iframe's own page.
+     */
+    public static set newTabUrl(url: string | null) {
+        WebXRViewer.newTabUrl = url;
+    }
+
+    public static get newTabUrl(): string | null {
+        return WebXRViewer.newTabUrl;
+    }
+
+    /**
+     * True when the project (application) has WebXR AR switched on in the CMS
+     */
+    public static isEnabledForProject(project: any): boolean {
+        try {
+            let customJSON: any = project && project.attributes ? project.attributes.custom_json : null;
+
+            if (typeof customJSON === "string") {
+                customJSON = JSON.parse(customJSON);
+            }
+
+            return Boolean(customJSON) && customJSON[PROJECT_SETTING] === true;
+        }
+        catch (_err) {
+            return false;
+        }
+    }
+
+    /**
+     * The viewer to use: the page's ?plattar_ar_viewer=webxr|scene-viewer parameter when present (for testing),
+     * otherwise AndroidAR.mode ("project" mode decides per project, see isEnabledForProject).
+     */
+    public static resolveMode(project: any = null): "scene-viewer" | "webxr" {
+        try {
+            const value: string | null = new URLSearchParams(location.search).get(URL_OVERRIDE);
+
+            if (value === "webxr" || value === "scene-viewer") {
+                return value;
+            }
+        }
+        catch (_err) {
+            // ignore malformed locations
+        }
+
+        if (AndroidAR.mode === "project") {
+            return AndroidAR.isEnabledForProject(project) ? "webxr" : "scene-viewer";
+        }
+
+        return AndroidAR.mode;
+    }
+
+    /**
+     * Creates the Android AR viewer for the current mode
+     *
+     * @param project - the project (application) the AR content belongs to, used by "project" mode
+     */
+    public static createViewer(project: any = null): SceneViewer | WebXRViewer {
+        return AndroidAR.resolveMode(project) === "webxr" ? new WebXRViewer() : new SceneViewer();
+    }
+}

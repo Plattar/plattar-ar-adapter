@@ -4,7 +4,7 @@ import { Util } from "../util/util";
 import { ARViewer } from "../viewers/ar-viewer";
 import QuicklookViewer from "../viewers/quicklook-viewer";
 import RealityViewer from "../viewers/reality-viewer";
-import SceneViewer from "../viewers/scene-viewer";
+import { AndroidAR } from "../viewers/android-viewer";
 import { LauncherAR } from "./launcher-ar";
 import version from "../version";
 
@@ -121,13 +121,14 @@ export class ModelAR extends LauncherAR {
 
                 // check android
                 if (Util.canSceneViewer()) {
-                    const arviewer = new SceneViewer();
+                    const arviewer = AndroidAR.createViewer(model.relationships.find(Project));
                     arviewer.modelUrl = Server.location().cdn + model.attributes.path + model.attributes.original_filename;
                     arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                     arviewer.banner = this.options.banner;
                     this._ar = arviewer;
 
-                    return accept(this);
+                    // WebXR downloads its model before AR is reported ready, so the tap opens AR straight away (no-op for app viewers)
+                    return arviewer.prepare().then(() => accept(this));
                 }
 
                 // otherwise, we didn't have AR available - it should never really reach this stage as this should be caught
@@ -160,6 +161,13 @@ export class ModelAR extends LauncherAR {
         // this was initialised via the init() function
         this._ar.start();
     }
+
+    protected override isInitialised(): boolean {
+
+        return this._ar !== null;
+
+    }
+
 
     public canQuicklook(): boolean {
         return this._ar && this._ar.nodeType === "Quick Look" ? true : false;

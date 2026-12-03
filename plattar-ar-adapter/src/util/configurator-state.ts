@@ -519,6 +519,18 @@ export class ConfiguratorState {
         const configState: ConfiguratorState = existingState ?? new ConfiguratorState(state);
         const scene: Scene = await ConfiguratorState._fetchScene(sceneID);
 
+        // A configuration state only records product selections. Scene models (fixed parts of the scene, e.g. the
+        // frame of a chair whose pads/panels are products) are always in the scene, so add them the same way
+        // decodeScene() does, otherwise AR leaves them out.
+        scene.relationships.filter(SceneModel).forEach((sceneModel: SceneModel) => {
+            if (!configState.findSceneProductIndex(sceneModel.id)) {
+                configState.setSceneModel(sceneModel.id, {
+                    augment: sceneModel.attributes.include_in_augment,
+                    type: "scenemodel"
+                });
+            }
+        });
+
         return {
             scene: scene,
             state: configState
