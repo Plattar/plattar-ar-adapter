@@ -22,6 +22,21 @@ const MAX_PREPARED: number = 1;
  */
 export const PRESENTING_EVENT: string = "plattar-webxr-presenting";
 
+/**
+ * SUP-40 / PLAT-713: WebXR AR started inside an iframe crashes Chrome on Android when the session closes ("Aw,
+ * Snap!"); on a full page it closes cleanly. When the page above this frame runs installWebXRHost() (see
+ * webxr-host), the AR session is handed to it: prepare / start are sent there and that page runs AR full page.
+ */
+export const HOST_PROBE: string = "plattar-webxr-host-probe";
+export const HOST_CAPABLE: string = "plattar-webxr-host-capable";
+export const HOST_PREPARE: string = "plattar-webxr-prepare";
+export const HOST_PREPARED: string = "plattar-webxr-prepared";
+export const HOST_START: string = "plattar-webxr-start";
+export const HOST_PRESENTING: string = "plattar-webxr-presenting";
+
+// how long a framed page waits for the page above to answer that it can host AR (asked once per page)
+const HOST_PROBE_WAIT_MS: number = 1500;
+
 function announcePresenting(presenting: boolean): void {
     try {
         window.dispatchEvent(new CustomEvent(PRESENTING_EVENT, { detail: { presenting: presenting } }));
@@ -93,6 +108,16 @@ export default class WebXRViewer extends ARViewer {
      */
     public static newTabUrl: string | null = null;
 
+    /**
+     * Where the banner's "Visit" button goes. null uses this page (composedActionURL); a host page running AR for a
+     * renderer frame passes the frame's link here.
+     */
+    public actionUrl: string | null = null;
+
+    // the page above this frame when it hosts AR (null when it doesn't, undefined until known)
+    private static _hostWindow: Window | null | undefined = undefined;
+    private static _hostCheck: Promise<Window | null> | null = null;
+
     private static _supported: boolean | null = null;
     // set once a WebXR session failed on this page (model-viewer won't try WebXR again), later taps use Scene Viewer
     private static _blocked: boolean = false;
@@ -121,6 +146,16 @@ export default class WebXRViewer extends ARViewer {
      * straight away (Chrome only lets a page start AR shortly after a tap).
      */
     public override prepare(): Promise<void> {
+        if (!this.modelUrl) {
+            return Promise.resolve();
+        }
+
+        return WebXRViewer.detectHost().then((host: Window | null) => {
+            return host ? this._prepareOnHost(host) : this._prepareHere();
+        }).catch(() => undefined);
+    }
+
+    private _prepareHere(): Promise<void> {
         return WebXRViewer.checkSupport().then((supported: boolean) => {
             if (!supported || !this.modelUrl) {
                 return;
@@ -141,6 +176,30 @@ export default class WebXRViewer extends ARViewer {
             throw new Error("WebXRViewer.start() - model url not set, use WebXRViewer.modelUrl");
         }
 
+        // the page above runs AR for this frame
+        if (WebXRViewer._hostWindow) {
+            this._startOnHost(WebXRViewer._hostWindow);
+            return;
+        }
+
+        // not known yet (start() without prepare()): ask, then start here or there
+        if (WebXRViewer._hostWindow === undefined && isFramed()) {
+            WebXRViewer.detectHost().then((host: Window | null) => {
+                if (host) {
+                    this._startOnHost(host);
+                }
+                else {
+                    this._startHere();
+                }
+            });
+
+            return;
+        }
+
+        this._startHere();
+    }
+
+    private _startHere(): void {
         // known unsupported (or WebXR already failed on this page)
         if (WebXRViewer._supported === false || WebXRViewer._blocked) {
             this._unavailable();
@@ -162,6 +221,114 @@ export default class WebXRViewer extends ARViewer {
         }
 
         this._startWebXR();
+    }
+
+    /**
+     * The page above this frame when it hosts AR for it (see webxr-host), null otherwise. Asked once per page.
+     */
+    public static detectHost(): Promise<Window | null> {
+        if (WebXRViewer._hostCheck) {
+            return WebXRViewer._hostCheck;
+        }
+
+        if (!isFramed()) {
+            WebXRViewer._hostWindow = null;
+            WebXRViewer._hostCheck = Promise.resolve(null);
+
+            return WebXRViewer._hostCheck;
+        }
+
+        WebXRViewer._hostCheck = new Promise<Window | null>((accept) => {
+            const parent: Window = window.parent;
+            let done: boolean = false;
+            let timer: number = 0;
+
+            const onMessage = (event: MessageEvent): void => {
+                if (event.source === parent && event.data && event.data.type === HOST_CAPABLE) {
+                    finish(parent);
+                }
+            };
+
+            const finish = (host: Window | null): void => {
+                if (done) {
+                    return;
+                }
+
+                done = true;
+                window.removeEventListener("message", onMessage);
+                window.clearTimeout(timer);
+
+                WebXRViewer._hostWindow = host;
+
+                if (host) {
+                    // the host reports when its AR shows / closes: pass it on so this page pauses its 3D view
+                    window.addEventListener("message", (event: MessageEvent) => {
+                        if (event.source === host && event.data && event.data.type === HOST_PRESENTING) {
+                            announcePresenting(Boolean(event.data.presenting));
+                        }
+                    });
+                }
+
+                accept(host);
+            };
+
+            window.addEventListener("message", onMessage);
+            timer = window.setTimeout(() => finish(null), HOST_PROBE_WAIT_MS);
+
+            try {
+                parent.postMessage({ type: HOST_PROBE }, "*");
+            }
+            catch (_err) {
+                finish(null);
+            }
+        });
+
+        return WebXRViewer._hostCheck;
+    }
+
+    private _hostMessage(type: string, id: string | null): any {
+        const banner = this.banner;
+
+        return {
+            type: type,
+            id: id,
+            modelUrl: this.modelUrl,
+            banner: banner ? { title: banner.title, subtitle: banner.subtitle, button: banner.button } : null,
+            isVertical: this.isVertical,
+            actionUrl: this.actionUrl || this.composedActionURL
+        };
+    }
+
+    /**
+     * Has the host page download the model so AR opens straight from the tap; resolves once it is ready (capped)
+     */
+    private _prepareOnHost(host: Window): Promise<void> {
+        const id: string = Math.random().toString(36).slice(2);
+
+        return new Promise<void>((accept) => {
+            let timer: number = 0;
+
+            const onMessage = (event: MessageEvent): void => {
+                if (event.source === host && event.data && event.data.type === HOST_PREPARED && event.data.id === id) {
+                    done();
+                }
+            };
+
+            const done = (): void => {
+                window.removeEventListener("message", onMessage);
+                window.clearTimeout(timer);
+                accept();
+            };
+
+            window.addEventListener("message", onMessage);
+            timer = window.setTimeout(done, PREPARE_WAIT_MS);
+
+            host.postMessage(this._hostMessage(HOST_PREPARE, id), "*");
+        });
+    }
+
+    private _startOnHost(host: Window): void {
+        host.postMessage(this._hostMessage(HOST_START, null), "*");
     }
 
     /**
@@ -291,7 +458,7 @@ export default class WebXRViewer extends ARViewer {
             visit.className = "plattar-webxr-banner-button";
             visit.textContent = banner.button;
 
-            const actionURL: string = this.composedActionURL;
+            const actionURL: string = this.actionUrl || this.composedActionURL;
 
             visit.addEventListener("click", (event: Event) => {
                 event.stopPropagation();
