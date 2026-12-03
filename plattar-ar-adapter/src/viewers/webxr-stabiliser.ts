@@ -152,8 +152,24 @@ export function installWebXRStabiliser(element: any): WebXRStabiliser | null {
  * Adds the WebXR "anchors" feature to immersive-ar session requests (as an optional feature, so a browser without
  * anchors still starts AR). model-viewer only asks for hit-test, dom-overlay and light-estimation.
  */
+/**
+ * ?plattar_ar_anchors=0 turns WebXR anchors off (device testing)
+ */
+function anchorsTurnedOff(): boolean {
+    try {
+        return new URLSearchParams(window.location.search).get("plattar_ar_anchors") === "0";
+    }
+    catch (_err) {
+        return false;
+    }
+}
+
 export function requestWebXRAnchors(): void {
     const xr: any = (<any>navigator).xr;
+
+    if (anchorsTurnedOff()) {
+        return;
+    }
 
     if (!xr || typeof xr.requestSession !== "function" || xr.requestSession[MARKER]) {
         return;
@@ -369,7 +385,21 @@ export class WebXRStabiliser {
         this._session = this._ar.currentSession;
         this._placed = false;
         this._searchStarted = performance.now();
-        this._anchorFailures = 0;
+        this._anchorFailures = anchorsTurnedOff() ? MAX_ANCHOR_FAILURES : 0;
+
+        // PLAT-713: an ended session discards its own anchors, and calling XRAnchor.delete() after the session has
+        // ended crashes Chrome's page ("Aw, Snap!", null pointer in the renderer). Forget the anchor the moment the
+        // session ends, before model-viewer reports not-presenting.
+        const session: any = this._session;
+
+        if (session && typeof session.addEventListener === "function") {
+            session.addEventListener("end", () => {
+                if (this._session === session) {
+                    this._forgetAnchor();
+                    this._session = null;
+                }
+            }, { once: true });
+        }
         this._frames = 0;
         this._fps = 0;
         this._fpsWindowStart = performance.now();
@@ -382,7 +412,8 @@ export class WebXRStabiliser {
     }
 
     private _endSession(): void {
-        this._dropAnchor();
+        // the session has ended: its anchors are already gone, never delete() them now (crashes Chrome, see above)
+        this._forgetAnchor();
 
         const scene: any = this._scene;
 
@@ -559,8 +590,13 @@ export class WebXRStabiliser {
                 Math.abs(goal.z - at.z) > GOAL_CHANGED_DISTANCE ||
                 angleBetween(ar.goalYaw, at.yaw) > GOAL_CHANGED_ANGLE;
 
-            // session ended, or the model moved while the anchor was being made
-            if (session !== this._session || moved || this._anchor) {
+            // the session ended while the anchor was being made: it went with the session, leave it alone
+            if (session !== this._session || !this._session) {
+                return;
+            }
+
+            // the model moved (or another anchor won) while this one was being made, the session is still live
+            if (moved || this._anchor) {
                 WebXRStabiliser._deleteAnchor(anchor);
                 return;
             }
@@ -574,8 +610,21 @@ export class WebXRStabiliser {
         });
     }
 
+    /**
+     * Deletes the anchor while its session is still live (the user moved the model)
+     */
     private _dropAnchor(): void {
-        WebXRStabiliser._deleteAnchor(this._anchor);
+        if (this._session) {
+            WebXRStabiliser._deleteAnchor(this._anchor);
+        }
+
+        this._forgetAnchor();
+    }
+
+    /**
+     * Lets go of the anchor without deleting it (its session has ended and took the anchor with it)
+     */
+    private _forgetAnchor(): void {
         this._anchor = null;
         this._written = null;
     }
