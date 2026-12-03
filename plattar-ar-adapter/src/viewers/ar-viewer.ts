@@ -8,9 +8,16 @@ export abstract class ARViewer {
     public modelUrl: string | null;
     public banner: ARBanner | null;
 
+    /**
+     * Optional audio track for Android AR, looped and synchronised with the model's first animation (Scene Viewer's
+     * `sound` parameter; the WebXR viewer plays it the same way). Ignored by the iOS viewers.
+     */
+    public audioUrl: string | null;
+
     constructor() {
         this.modelUrl = null;
         this.banner = null;
+        this.audioUrl = null;
     }
 
     public abstract start(): void;

@@ -36,6 +36,11 @@ export default class SceneViewer extends ARViewer {
             intent += '&enable_vertical_placement=true';
         }
 
+        // looping audio track synchronised with the model's first animation
+        if (this.audioUrl) {
+            intent += `&sound=${this.audioUrl}`;
+        }
+
         // avoid allowing content to be resized
         intent += '&resizable=false';
         intent += '&a=b#Intent;scheme=https;package=com.google.ar.core;action=android.intent.action.VIEW;';

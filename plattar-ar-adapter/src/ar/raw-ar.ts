@@ -145,6 +145,7 @@ export class RawAR extends LauncherAR {
                         arviewer.modelUrl = modelLocation;
                         arviewer.isVertical = this.options.anchor === "vertical" ? true : false;
                         arviewer.banner = this.options.banner;
+                        arviewer.audioUrl = this.options.audioUrl;
                         this._ar = arviewer;
 
                         // WebXR downloads its model before AR is reported ready, so the tap opens AR straight away (no-op for app viewers)

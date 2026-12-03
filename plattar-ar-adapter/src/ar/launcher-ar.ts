@@ -3,6 +3,10 @@ import { ARBanner } from "../viewers/ar-viewer";
 export interface LauncherAROptions {
     anchor: "horizontal" | "vertical" | "vto" | "horizontal_vertical";
     banner: ARBanner | null;
+    /**
+     * Optional audio track for Android AR (Scene Viewer or WebXR), looped with the model's first animation
+     */
+    audioUrl: string | null;
 }
 
 export abstract class LauncherAR {
@@ -11,7 +15,8 @@ export abstract class LauncherAR {
     constructor() {
         this._opt = {
             anchor: "horizontal_vertical",
-            banner: null
+            banner: null,
+            audioUrl: null
         }
     }
 

@@ -101,6 +101,8 @@ export default class WebXRViewer extends ARViewer {
     private static _library: Promise<boolean> | null = null;
     private static readonly _prepared: Map<string, PreparedModel> = new Map();
     private static _stabiliser: WebXRStabiliser | null = null;
+    // the latest audio track (one at a time, like the prepared model), downloaded ahead with the model
+    private static _audio: { url: string; element: HTMLAudioElement } | null = null;
 
     private _sessionStarted: boolean = false;
 
@@ -128,6 +130,10 @@ export default class WebXRViewer extends ARViewer {
             }
 
             const prepared: PreparedModel = this._prepareModel(this.modelUrl);
+
+            if (this.audioUrl) {
+                WebXRViewer._prepareAudio(this.audioUrl);
+            }
 
             // wait for the model so the AR button only enables once AR can open from the tap, capped so a very
             // slow model can't hold the page (start() then waits for it)
@@ -370,10 +376,39 @@ export default class WebXRViewer extends ARViewer {
 
         WebXRViewer._show(root, prepared.element);
 
+        const audio: HTMLAudioElement | null = this.audioUrl ? WebXRViewer._prepareAudio(this.audioUrl) : null;
+
+        // start the audio and the model's animation together from the beginning (Scene Viewer's sound behaviour)
+        const playFromStart = (): void => {
+            try { prepared.element.currentTime = 0; } catch (_err) { /* model has no animation */ }
+
+            if (!audio) {
+                return;
+            }
+
+            try {
+                audio.currentTime = 0;
+                const playing: any = audio.play();
+
+                if (playing && typeof playing.catch === "function") {
+                    playing.catch((err: any) => debugLog("audio could not play: " + (err && err.name ? err.name : err)));
+                }
+            }
+            catch (_err) {
+                // AR carries on without sound
+            }
+        };
+
         const onStatus = (event: any) => {
             const status: string = event && event.detail ? event.detail.status : "";
 
             debugLog("ar-status " + status);
+
+            // the model appears once placed on the floor: restart the audio with its animation
+            if (status === "object-placed") {
+                playFromStart();
+                return;
+            }
 
             if (status === "session-started") {
                 this._sessionStarted = true;
@@ -384,6 +419,7 @@ export default class WebXRViewer extends ARViewer {
 
                 try { prepared.element.play(); } catch (_err) { /* model has no animation */ }
 
+                playFromStart();
                 startDebug();
 
                 // the host page can pause its own 3D view while AR shows
@@ -445,6 +481,10 @@ export default class WebXRViewer extends ARViewer {
             prepared.element.removeAttribute("autoplay");
 
             try { prepared.element.pause(); } catch (_err) { /* model has no animation */ }
+
+            if (audio) {
+                audio.pause();
+            }
 
             debugLog("closing: hiding AR layer");
             WebXRViewer._hide(root);
@@ -629,11 +669,38 @@ export default class WebXRViewer extends ARViewer {
         WebXRViewer._setOverlay(root, "failed");
     }
 
+    /**
+     * The audio track for a model, downloaded ahead and looped. Only the latest track is kept.
+     */
+    private static _prepareAudio(url: string): HTMLAudioElement {
+        const current = WebXRViewer._audio;
+
+        if (current && current.url === url) {
+            return current.element;
+        }
+
+        if (current) {
+            current.element.pause();
+            current.element.removeAttribute("src");
+            current.element.load();
+        }
+
+        const element: HTMLAudioElement = new Audio();
+        element.loop = true;
+        element.preload = "auto";
+        element.src = url;
+
+        WebXRViewer._audio = { url: url, element: element };
+
+        return element;
+    }
+
     private _startSceneViewer(): void {
         const viewer: SceneViewer = new SceneViewer();
         viewer.modelUrl = this.modelUrl;
         viewer.banner = this.banner;
         viewer.isVertical = this.isVertical;
+        viewer.audioUrl = this.audioUrl;
         viewer.start();
     }
 
