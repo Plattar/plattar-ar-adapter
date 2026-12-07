@@ -1,3 +1,4 @@
+import { Util } from "../util/util";
 import SceneViewer from "./scene-viewer";
 import WebXRViewer from "./webxr-viewer";
 
@@ -53,19 +54,24 @@ export class AndroidAR {
     }
 
     /**
-     * The viewer to use: the page's ?plattar_ar_viewer=webxr|scene-viewer parameter when present (for testing),
+     * The viewer to use: the page's ?plattar_ar_viewer=webxr|scene-viewer parameter when present (testing, Plattar
+     * pages only, see Util.isPlattarPage),
      * otherwise AndroidAR.mode ("project" mode decides per project, see isEnabledForProject).
      */
     public static resolveMode(project: any = null): "scene-viewer" | "webxr" {
-        try {
-            const value: string | null = new URLSearchParams(location.search).get(URL_OVERRIDE);
+        // testing switch, only honoured on Plattar's own pages: on a client site a crafted link must not be able
+        // to switch the page's AR viewer
+        if (Util.isPlattarPage()) {
+            try {
+                const value: string | null = new URLSearchParams(location.search).get(URL_OVERRIDE);
 
-            if (value === "webxr" || value === "scene-viewer") {
-                return value;
+                if (value === "webxr" || value === "scene-viewer") {
+                    return value;
+                }
             }
-        }
-        catch (_err) {
-            // ignore malformed locations
+            catch (_err) {
+                // ignore malformed locations
+            }
         }
 
         if (AndroidAR.mode === "project") {

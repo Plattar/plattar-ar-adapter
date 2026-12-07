@@ -6,6 +6,8 @@
  * heartbeat for a few seconds after AR closes. When the page loads again, the previous log is shown in a small
  * panel, so the last line says when the page died.
  */
+import { Util } from "../util/util";
+
 const STORAGE_KEY: string = "plattar_webxr_debug_log";
 const PANEL_ID: string = "plattar-webxr-debug-log";
 const MAX_LINES: number = 80;
@@ -17,7 +19,7 @@ let heartbeat: number = 0;
 
 export function isDebugLogOn(): boolean {
     try {
-        return new URLSearchParams(window.location.search).get("plattar_ar_debug") === "1";
+        return Util.isPlattarPage() && new URLSearchParams(window.location.search).get("plattar_ar_debug") === "1";
     }
     catch (_err) {
         return false;

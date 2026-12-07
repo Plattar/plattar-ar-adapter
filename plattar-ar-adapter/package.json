@@ -16,7 +16,8 @@
 		"watch:files": "chokidar src/**/*.ts -c \"npm run watch:rebuild\"",
 		"prewatch": "npm run watch:rebuild",
 		"watch": "concurrently \"npm run serve\" \"npm run watch:files\"",
-		"clean:build": "npm run clean && npm run build"
+		"clean:build": "npm run clean && npm run build",
+		"test": "node test/webxr-stabiliser.test.cjs"
 	},
 	"repository": {
 		"type": "git",

@@ -1,4 +1,5 @@
 import { ARViewer } from "./ar-viewer";
+import { Util } from "../util/util";
 import SceneViewer from "./scene-viewer";
 import { clearWebXRError, installWebXRStabiliser, lastWebXRError, PLACING_ATTRIBUTE, requestWebXRAnchors, WebXRStabiliser } from "./webxr-stabiliser";
 import { debugLog, debugLogHeartbeat, debugLogStart, isDebugLogOn, showPreviousDebugLog } from "./webxr-debug-log";
@@ -8,6 +9,8 @@ import { debugLog, debugLogHeartbeat, debugLogStart, isDebugLogOn, showPreviousD
  * It is only fetched when a WebXR viewer is prepared, so pages that never use Android WebXR AR never load it.
  */
 const MODEL_VIEWER_SRC: string = "https://cdn.jsdelivr.net/npm/@google/model-viewer@4.4.0/dist/model-viewer.min.js";
+// Subresource Integrity for exactly that file: the browser refuses it if the CDN ever serves anything else
+const MODEL_VIEWER_INTEGRITY: string = "sha384-wjsPzEO+lXOf7d9csIDfAQpPt2OKuUU3m0K9qsdKIuzX4N8czSF6hdh23eAbZa3p";
 
 const ROOT_ID: string = "plattar-webxr-viewer";
 const STYLE_ID: string = "plattar-webxr-viewer-style";
@@ -50,7 +53,7 @@ function hasTapActivation(): boolean {
  */
 function isDebug(): boolean {
     try {
-        return new URLSearchParams(window.location.search).get("plattar_ar_debug") === "1";
+        return Util.isPlattarPage() && new URLSearchParams(window.location.search).get("plattar_ar_debug") === "1";
     }
     catch (_err) {
         return false;
@@ -111,8 +114,13 @@ export default class WebXRViewer extends ARViewer {
         this.isVertical = false;
     }
 
+    /**
+     * "WebXR", or "Scene Viewer" when start() is known to use Scene Viewer instead (no WebXR here), so analytics
+     * read before start() report the viewer actually used. A WebXR session that fails after starting is still
+     * recorded as WebXR.
+     */
     public get nodeType(): string {
-        return "WebXR";
+        return WebXRViewer._supported === false ? "Scene Viewer" : "WebXR";
     }
 
     public get device(): string {
@@ -219,6 +227,8 @@ export default class WebXRViewer extends ARViewer {
             const script: HTMLScriptElement = document.createElement("script");
             script.type = "module";
             script.src = MODEL_VIEWER_SRC;
+            script.integrity = MODEL_VIEWER_INTEGRITY;
+            script.crossOrigin = "anonymous";
             script.onerror = () => accept(false);
 
             document.head.appendChild(script);
@@ -229,8 +239,18 @@ export default class WebXRViewer extends ARViewer {
         return WebXRViewer._library;
     }
 
+    /**
+     * The prepared model's cache key: the model plus everything baked into its element (placement and banner)
+     */
+    private _cacheKey(modelUrl: string): string {
+        const banner = this.banner;
+
+        return JSON.stringify([modelUrl, this.isVertical ? "wall" : "floor", banner ? [banner.title, banner.subtitle, banner.button] : null]);
+    }
+
     private _prepareModel(modelUrl: string): PreparedModel {
-        const existing: PreparedModel | undefined = WebXRViewer._prepared.get(modelUrl);
+        const key: string = this._cacheKey(modelUrl);
+        const existing: PreparedModel | undefined = WebXRViewer._prepared.get(key);
 
         if (existing) {
             return existing;
@@ -340,15 +360,15 @@ export default class WebXRViewer extends ARViewer {
         };
 
         root.querySelector(".plattar-webxr-models")!.appendChild(element);
-        WebXRViewer._prepared.set(modelUrl, prepared);
+        WebXRViewer._prepared.set(key, prepared);
 
         // keep only the most recent prepared models in the page, never the one showing right now
         while (WebXRViewer._prepared.size > MAX_PREPARED) {
             const showing: boolean = WebXRViewer._isShowing(root);
-            const oldestKey: string | undefined = Array.from(WebXRViewer._prepared.keys()).find((key: string) => {
-                const candidate: PreparedModel | undefined = WebXRViewer._prepared.get(key);
+            const oldestKey: string | undefined = Array.from(WebXRViewer._prepared.keys()).find((candidateKey: string) => {
+                const candidate: PreparedModel | undefined = WebXRViewer._prepared.get(candidateKey);
 
-                return key !== modelUrl && !(showing && candidate && candidate.element.classList.contains("plattar-webxr-current"));
+                return candidateKey !== key && !(showing && candidate && candidate.element.classList.contains("plattar-webxr-current"));
             });
 
             if (!oldestKey) {
@@ -594,7 +614,10 @@ export default class WebXRViewer extends ARViewer {
      * iframe, offer to open AR full page in a new tab (Scene Viewer as a second option); otherwise use Scene Viewer.
      */
     private _unavailable(): void {
-        if (!WebXRViewer._newTabTarget()) {
+        // WebXR isn't available here at all (e.g. an older embed without the WebXR iframe permissions): behave
+        // exactly as before this feature and open Scene Viewer. The "AR couldn't start" screen is only for a WebXR
+        // session that was tried and failed.
+        if (WebXRViewer._supported === false || !WebXRViewer._newTabTarget()) {
             this._startSceneViewer();
             return;
         }
@@ -603,7 +626,7 @@ export default class WebXRViewer extends ARViewer {
 
         WebXRViewer._show(root, null);
         this._wireOverlay(root, () => WebXRViewer._hide(root));
-        WebXRViewer._showFailed(root, WebXRViewer._supported === false ? "WebXR AR isn't available in this frame" : null);
+        WebXRViewer._showFailed(root, null);
     }
 
     /**

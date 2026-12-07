@@ -155,7 +155,9 @@ export class Util {
     public static rendererOrigin(): string {
         const env: PlattarEnvironment | null = Util._plattarEnvironment(RENDERER_HOSTS);
 
-        if (env) {
+        // staging / review renderer pages: their own environment. Production pages and client sites follow the
+        // data server exactly as before (so ?server=staging|review on the production renderer still works)
+        if (env && env !== "production") {
             return `https://${RENDERER_HOSTS[env]}`;
         }
 
@@ -171,11 +173,38 @@ export class Util {
     public static configuratorOrigin(): string {
         const env: PlattarEnvironment | null = Util._plattarEnvironment(CONFIGURATOR_HOSTS) || Util._plattarEnvironment(RENDERER_HOSTS);
 
-        if (env) {
+        // as rendererOrigin(): only staging / review pages pick their own environment
+        if (env && env !== "production") {
             return `https://${CONFIGURATOR_HOSTS[env]}`;
         }
 
         return `https://${CONFIGURATOR_HOSTS[Util._serverEnvironment()]}`;
+    }
+
+    /**
+     * True on Plattar's own pages (renderer / configurator hosts, staging aliases, local development), false on
+     * client sites. Testing switches in the URL (e.g. ?plattar_ar_viewer=) only work on Plattar pages.
+     */
+    public static isPlattarPage(): boolean {
+        let hostname: string = "";
+
+        try {
+            hostname = location.hostname.toLowerCase();
+        }
+        catch (_err) {
+            return false;
+        }
+
+        if (hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".plattar.space")) {
+            return true;
+        }
+
+        const hosts: string[] = (<string[]>[]).concat(
+            Object.keys(RENDERER_HOSTS).map((k: string) => (<any>RENDERER_HOSTS)[k]),
+            Object.keys(CONFIGURATOR_HOSTS).map((k: string) => (<any>CONFIGURATOR_HOSTS)[k])
+        );
+
+        return hosts.indexOf(hostname) >= 0;
     }
 
     /**

@@ -18,6 +18,8 @@
  */
 
 // model-viewer's ARStatus values
+import { Util } from "../util/util";
+
 const STATUS_SESSION_STARTED: string = "session-started";
 const STATUS_OBJECT_PLACED: string = "object-placed";
 const STATUS_NOT_PRESENTING: string = "not-presenting";
@@ -157,7 +159,7 @@ export function installWebXRStabiliser(element: any): WebXRStabiliser | null {
  */
 function anchorsTurnedOff(): boolean {
     try {
-        return new URLSearchParams(window.location.search).get("plattar_ar_anchors") === "0";
+        return Util.isPlattarPage() && new URLSearchParams(window.location.search).get("plattar_ar_anchors") === "0";
     }
     catch (_err) {
         return false;

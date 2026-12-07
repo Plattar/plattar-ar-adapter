@@ -25,16 +25,12 @@ export {
 } from "./configurator/configurator-connection";
 
 import PlattarEmbed from "./embed/plattar-embed";
-import { allowWebXRInEmbeds } from "./embed/webxr-permission";
 import version from "./version";
 
 if (customElements) {
     if (customElements.get("plattar-embed") === undefined) {
         customElements.define("plattar-embed", PlattarEmbed);
     }
-
-    // the renderer iframes need the WebXR permission for Android AR in Chrome
-    allowWebXRInEmbeds();
 }
 
 console.log("using @plattar/plattar-ar-adapter v" + version);
