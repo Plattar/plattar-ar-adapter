@@ -189,16 +189,7 @@ export class ConfiguratorController extends PlattarController {
 
         viewer.setAttribute("shorten", (opt.shorten && (opt.shorten === true || opt.shorten === "true")) ? "true" : "false");
 
-        let dst: string = `https://renderer.plattar.com/configurator.html?scene_id=${sceneID}`;
-
-        switch (Server.location().type) {
-            case 'review':
-                dst = `https://renderer-review.plattar.com/configurator.html?scene_id=${sceneID}`
-                break;
-            case 'staging':
-                dst = `https://renderer.plattar.space/configurator.html?scene_id=${sceneID}`
-                break;
-        }
+        let dst: string = `${Util.rendererOrigin()}/configurator.html?scene_id=${sceneID}`;
 
         const showAR: string | null = this.getAttribute("show-ar");
         const showUI: string | null = this.getAttribute("show-ui");
@@ -206,16 +197,7 @@ export class ConfiguratorController extends PlattarController {
         const sceneGraphID: string | null = this.getAttribute("scene-graph-id");
 
         if (showUI && showUI === "true") {
-            dst = `https://configurator.plattar.com/index.html?scene_id=${sceneID}`;
-
-            switch (Server.location().type) {
-                case 'review':
-                    dst = `https://configurator-review.plattar.com/configurator.html?scene_id=${sceneID}`
-                    break;
-                case 'staging':
-                    dst = `https://configurator.plattar.space/configurator.html?scene_id=${sceneID}`
-                    break;
-            }
+            dst = `${Util.configuratorOrigin()}/index.html?scene_id=${sceneID}`;
         }
 
         if (configState) {

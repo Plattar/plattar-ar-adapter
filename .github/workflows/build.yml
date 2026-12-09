@@ -1,0 +1,26 @@
+name: Build and Test
+
+# Builds the SDK (TypeScript + the browser bundle) and runs the unit tests on every pull request and push, so a
+# change that doesn't build or breaks the tests is caught before it is published.
+on:
+  pull_request:
+  push:
+    branches:
+      - '**'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install
+        run: npm install --prefix plattar-ar-adapter
+      - name: Build TypeScript
+        run: npm run --prefix plattar-ar-adapter build-ts
+      - name: Build browser bundle
+        run: npm run --prefix plattar-ar-adapter build-es2019
+      - name: Unit tests
+        run: npm test --prefix plattar-ar-adapter
