@@ -1,5 +1,5 @@
 import { Analytics } from "@plattar/plattar-analytics";
-import { Project, Scene, Server } from "@plattar/plattar-api";
+import { Project, Scene, SceneModel, Server } from "@plattar/plattar-api";
 import { Util } from "../util/util";
 import { ARViewer } from "../viewers/ar-viewer";
 import QuicklookViewer from "../viewers/quicklook-viewer";
@@ -83,8 +83,48 @@ export class ConfiguratorAR extends LauncherAR {
         const serverLocation: string = Server.location().type === 'staging' ? 'https://xrutils.plattar.space/v3/scene' : 'https://xrutils.plattar.com/v3/scene';
 
         const url: string = `${serverLocation}/${this._options.state.scene.id}/${type}`;
+        const stateGraph: any = this._options.state.state.sceneGraph;
+        const arGraph: any = this._withSceneModels(stateGraph);
 
-        // grab our existing scene-graph from the saved API
+        try {
+            return await ConfiguratorAR._requestCompose(url, arGraph);
+        }
+        catch (error: any) {
+            // the scene's 3D models made the request fail (e.g. a model without a GLB): compose exactly as before
+            if (arGraph !== stateGraph) {
+                console.warn("ConfiguratorAR - composing with the scene's 3D models failed, retrying without them", error);
+
+                return ConfiguratorAR._requestCompose(url, stateGraph);
+            }
+
+            throw error;
+        }
+    }
+
+    /**
+     * A configuration state only records the product selections, so the scene's 3D models (scene models, e.g. the
+     * frame of a chair whose pads and panels are products) were missing from configured AR, although decodeScene()
+     * (a scene without a configuration) includes them. Add the scene models set to "Include in AR" to the graph
+     * sent for AR only: the configuration state itself (and the QR / share links made from it) is not changed.
+     * Returns the same graph object when there is nothing to add.
+     */
+    private _withSceneModels(graph: any): any {
+        const scene: Scene = this._options.state.scene;
+        const inputs: Array<any> = graph && Array.isArray(graph.inputs) ? graph.inputs : [];
+        const present: Set<string> = new Set<string>(inputs.map((input: any) => input.id));
+
+        const additions: Array<any> = scene.relationships.filter(SceneModel)
+            .filter((sceneModel: SceneModel) => sceneModel.attributes.include_in_augment === true && !present.has(sceneModel.id))
+            .map((sceneModel: SceneModel) => ({ id: sceneModel.id, type: "scenemodel", visibility: true }));
+
+        if (additions.length === 0) {
+            return graph;
+        }
+
+        return Object.assign({}, graph, { inputs: inputs.concat(additions) });
+    }
+
+    private static async _requestCompose(url: string, graph: any): Promise<string> {
         try {
             const response = await fetch(url, {
                 method: "POST",
@@ -93,7 +133,7 @@ export class ConfiguratorAR extends LauncherAR {
                 },
                 body: JSON.stringify({
                     data: {
-                        attributes: this._options.state.state.sceneGraph
+                        attributes: graph
                     }
                 })
             });
