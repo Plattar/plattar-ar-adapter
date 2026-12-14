@@ -398,16 +398,18 @@ export default class WebXRViewer extends ARViewer {
 
         const audio: HTMLAudioElement | null = this.audioUrl ? WebXRViewer._prepareAudio(this.audioUrl) : null;
 
-        // start the audio and the model's animation together from the beginning (Scene Viewer's sound behaviour)
-        const playFromStart = (): void => {
-            try { prepared.element.currentTime = 0; } catch (_err) { /* model has no animation */ }
+        // the audio is heard only once the model is on the floor (not while the camera is still finding it)
+        let audioStarted: boolean = false;
+        // paused because tracking was lost (camera covered, too dark), resumes with tracking
+        let pausedForTracking: boolean = false;
 
+        const playAudio = (): void => {
             if (!audio) {
                 return;
             }
 
             try {
-                audio.currentTime = 0;
+                audio.muted = false;
                 const playing: any = audio.play();
 
                 if (playing && typeof playing.catch === "function") {
@@ -416,6 +418,84 @@ export default class WebXRViewer extends ARViewer {
             }
             catch (_err) {
                 // AR carries on without sound
+            }
+        };
+
+        // when the session opens, start the track muted and stop it again, so the browser still lets it play
+        // (with sound) once the model is placed, which can be a while after the tap
+        const primeAudio = (): void => {
+            if (!audio) {
+                return;
+            }
+
+            const settle = (): void => {
+                if (!audioStarted) {
+                    audio.pause();
+                }
+
+                audio.muted = false;
+            };
+
+            try {
+                audio.muted = true;
+                const playing: any = audio.play();
+
+                if (playing && typeof playing.then === "function") {
+                    playing.then(settle, () => { audio.muted = false; });
+                }
+                else {
+                    settle();
+                }
+            }
+            catch (_err) {
+                audio.muted = false;
+            }
+        };
+
+        // start the audio and the model's animation together from the beginning (Scene Viewer's sound behaviour)
+        const playFromStart = (): void => {
+            try { prepared.element.currentTime = 0; } catch (_err) { /* model has no animation */ }
+
+            audioStarted = true;
+            pausedForTracking = false;
+
+            if (!audio) {
+                return;
+            }
+
+            try { audio.currentTime = 0; } catch (_err) { /* not loaded yet, plays from the start anyway */ }
+
+            playAudio();
+        };
+
+        // tracking lost: pause the audio and the animation together so they stay in step; resume both on recovery
+        const onTracking = (event: any) => {
+            const status: string = event && event.detail ? event.detail.status : "";
+
+            debugLog("ar-tracking " + status);
+
+            if (!audioStarted) {
+                return;
+            }
+
+            if (status === "not-tracking" && !pausedForTracking) {
+                pausedForTracking = true;
+
+                try { prepared.element.pause(); } catch (_err) { /* model has no animation */ }
+
+                if (audio) {
+                    audio.pause();
+                }
+
+                return;
+            }
+
+            if (status === "tracking" && pausedForTracking) {
+                pausedForTracking = false;
+
+                try { prepared.element.play(); } catch (_err) { /* model has no animation */ }
+
+                playAudio();
             }
         };
 
@@ -439,7 +519,8 @@ export default class WebXRViewer extends ARViewer {
 
                 try { prepared.element.play(); } catch (_err) { /* model has no animation */ }
 
-                playFromStart();
+                // the animation restarts with the audio once the model is placed ("object-placed")
+                primeAudio();
                 startDebug();
 
                 // the host page can pause its own 3D view while AR shows
@@ -498,13 +579,18 @@ export default class WebXRViewer extends ARViewer {
             }
 
             prepared.element.removeEventListener("ar-status", onStatus);
+            prepared.element.removeEventListener("ar-tracking", onTracking);
             prepared.element.removeAttribute("autoplay");
 
             try { prepared.element.pause(); } catch (_err) { /* model has no animation */ }
 
             if (audio) {
                 audio.pause();
+                audio.muted = false;
             }
+
+            audioStarted = false;
+            pausedForTracking = false;
 
             debugLog("closing: hiding AR layer");
             WebXRViewer._hide(root);
@@ -514,6 +600,7 @@ export default class WebXRViewer extends ARViewer {
         };
 
         prepared.element.addEventListener("ar-status", onStatus);
+        prepared.element.addEventListener("ar-tracking", onTracking);
 
         // overlay buttons, each one runs inside its own tap:
         // close goes back to the page, "Tap to view in AR" starts the session once the model has downloaded,
