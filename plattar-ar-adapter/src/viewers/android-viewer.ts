@@ -5,10 +5,13 @@ import WebXRViewer from "./webxr-viewer";
 /**
  * Which viewer opens Android AR.
  *
- * - "scene-viewer" (default): Google's Scene Viewer app, as before.
- * - "webxr": AR inside Chrome through WebXR (see WebXRViewer). Browsers without WebXR AR fall back to Scene Viewer.
- * - "project": WebXR for projects that have WebXR AR switched on in the CMS (project settings, stored as
- *   custom_json.webxr_ar on the project), Scene Viewer for every other project.
+ * - "project" (default): follows the CMS. WebXR for projects that have WebXR AR switched on (project settings,
+ *   stored as custom_json.webxr_ar on the project), Scene Viewer for every other project. Content without a
+ *   project (RawAR) uses Scene Viewer.
+ * - "scene-viewer": always Google's Scene Viewer app, whatever the CMS says.
+ * - "webxr": always AR inside Chrome through WebXR (see WebXRViewer), whatever the CMS says.
+ *
+ * Browsers without WebXR AR use Scene Viewer in every mode.
  */
 export type AndroidARMode = "scene-viewer" | "webxr" | "project";
 
@@ -19,9 +22,10 @@ const PROJECT_SETTING: string = "webxr_ar";
 
 export class AndroidAR {
     /**
-     * The default viewer for Android AR on this page. A host page (e.g. the renderer) sets this once at startup.
+     * The viewer for Android AR on this page. The default follows the CMS project setting, so every integration
+     * (client sites included) honours it without extra code. A page can still force one viewer at startup.
      */
-    public static mode: AndroidARMode = "scene-viewer";
+    public static mode: AndroidARMode = "project";
 
     /**
      * The page "Open AR in a new tab" opens when WebXR can't start inside an iframe (see WebXRViewer.newTabUrl).
